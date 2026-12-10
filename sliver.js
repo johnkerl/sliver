@@ -105,7 +105,7 @@ export class PersistentToggleSlider extends ToggleSlider {
       toCheckedCallback,
     )
 
-    this.localStorageKey = _localStorageKeyBase() + + ":" + sliderElementID + ":checked"
+    this.localStorageKey = _localStorageKeyBase() + ":" + sliderElementID + ":checked"
 
     // Restore previous state upon construction
     if (localStorage.getItem(this.localStorageKey) == "true") {
@@ -170,6 +170,62 @@ export class Button extends GenericElement {
 
   setTextContent(text) {
     this.underlying.textContent = text
+  }
+}
+
+// A button which copies text to the clipboard. The text is obtained at click time from
+// getTextCallback(), so it can reflect whatever the app is showing at that moment.
+//
+// On success the button text briefly changes to copiedText (default "Copied!"), then reverts.
+// Uses the async Clipboard API where available (HTTPS or localhost), else falls back to a hidden
+// textarea plus document.execCommand("copy"). If both fail, the button text briefly shows
+// failedText.
+export class CopyButton extends Button {
+  constructor(
+    elementID,
+    text, // If null, HTML content is left as-is.
+    getTextCallback,
+    copiedText, // If null/undefined, "Copied!"
+    failedText, // If null/undefined, "Copy failed"
+  ) {
+    super(elementID, text, (event) => this.copy())
+    this.getTextCallback = getTextCallback
+    this.copiedText = copiedText != null ? copiedText : "Copied!"
+    this.failedText = failedText != null ? failedText : "Copy failed"
+    this.originalText = this.underlying.textContent
+    this.revertTimer = null
+  }
+
+  // Returns a promise resolving to true on success, false on failure.
+  async copy() {
+    const textToCopy = this.getTextCallback()
+    let ok = false
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(textToCopy)
+        ok = true
+      }
+    } catch (err) {
+      ok = false
+    }
+    if (!ok) {
+      ok = _copyViaTextarea(textToCopy)
+    }
+    this._flash(ok ? this.copiedText : this.failedText)
+    return ok
+  }
+
+  _flash(message) {
+    if (this.revertTimer != null) {
+      clearTimeout(this.revertTimer)
+    } else {
+      this.originalText = this.underlying.textContent
+    }
+    this.underlying.textContent = message
+    this.revertTimer = setTimeout(() => {
+      this.underlying.textContent = this.originalText
+      this.revertTimer = null
+    }, 1500)
   }
 }
 
@@ -1325,6 +1381,25 @@ export function isMobile() {
 
 // ----------------------------------------------------------------
 // INTERNALS
+
+// Fallback for non-secure contexts / older browsers where navigator.clipboard is unavailable.
+function _copyViaTextarea(text) {
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.setAttribute("readonly", "")
+  textarea.style.position = "fixed"
+  textarea.style.opacity = "0"
+  document.body.appendChild(textarea)
+  textarea.select()
+  let ok = false
+  try {
+    ok = document.execCommand("copy")
+  } catch (err) {
+    ok = false
+  }
+  document.body.removeChild(textarea)
+  return ok
+}
 
 function _getElementById(elementID) {
   const element = document.getElementById(elementID)
